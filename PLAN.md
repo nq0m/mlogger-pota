@@ -361,6 +361,49 @@ This keeps the lib change minimal.
 
 ---
 
+## 8. mlogger-lib Integration — Updated After PR
+
+**Status:** ✅ **COMPLETE** — mlogger-lib now has full support for POTA ADIF fields
+via the generic `extra` dict pattern. See Section 7.1 for details.
+
+**What changed:**
+- `QSO` dataclass gained `extra: dict[str, str] = field(default_factory=dict)`
+- `adif_encode()` emits all entries in `extra` as raw ADIF tags
+- `QSO.from_adif_record()` recognizes 8 known extra tags (SIG, MY_SIG, MY_SIG_INFO,
+  SIG_INFO, POTA_REF, SOTA_REF, WWFF_REF, CONTEST_ID) and populates `extra` on decode
+- Both JSONL and SQLite stores serialize/deserialize `extra` correctly
+- All 129 tests pass
+
+**How mlogger-pota will use it:**
+
+```python
+from mlogger.log.models import QSO
+
+# Create a POTA QSO with SIG_INFO fields
+qso = QSO(
+    dx_call="W1AW",
+    mode="FT8",
+    dial_freq=14074000,
+    time_on=datetime.now(timezone.utc),
+    rst_sent="-08",
+    rst_rcvd="-12",
+    operator="NQ0M",
+    station_callsign="NQ0M",
+    extra={
+        "SIG": "POTA",
+        "MY_SIG": "POTA",
+        "MY_SIG_INFO": "K-1234"  # The park reference being activated
+    }
+)
+
+# ADIF output:
+# <SIG:4>POTA <MY_SIG:4>POTA <MY_SIG_INFO:6>K-1234 <EOR>
+```
+
+**No further mlogger-lib changes are needed for mlogger-pota's core ADIF export.**
+
+---
+
 ## 8. Electron Application Design
 
 ### Process Lifecycle
@@ -524,9 +567,13 @@ fastapi>=0.104
 uvicorn>=0.24
 pydantic>=2.0
 pydantic-settings>=2.0
-mlogger-lib @ file:../mlogger-lib   # editable install
+mlogger-lib>=0.2.0   # Requires the `extra` dict support for POTA ADIF fields
 websockets>=12.0
 ```
+
+**Note:** mlogger-lib v0.2.0+ is required for the `extra` dict pattern that
+enables POTA SIG_INFO ADIF export. Install from PyPI once v0.2.0 is published,
+or via editable install from the mlogger-lib repo for development.
 
 ### Node (frontend + Electron)
 ```json
@@ -576,7 +623,7 @@ websockets>=12.0
 
 | # | Question | Decision |
 |---|----------|----------|
-| 1 | SIG_INFO approach (§7.1) | **Option A** — extend mlogger-lib QSO dataclass with generic `sig`/`my_sig`/`my_sig_info` fields. GitHub issue filed. |
+| 1 | SIG_INFO approach (§7.1) | **Generic `extra` dict** — mlogger-lib QSO dataclass now has `extra: dict[str, str]` that can hold any ADIF tag not in FIELD_MAP. This is **better than Option A** (explicit sig/my_sig/my_sig_info fields) because it's more flexible and works for any activity program. GitHub issue #1 closed as completed. |
 | 2 | Frontend framework | **Svelte** (with SvelteKit if routing grows) |
 | 3 | WSJT-X auto-log behavior | **Immediate** — log the contact as soon as WSJT-X sends the log message, no confirmation prompt |
 | 4 | Backend port | **Dynamic** — pick an available port at runtime at startup. Electron discovers it via the backend's stdout or a known IPC channel. |
